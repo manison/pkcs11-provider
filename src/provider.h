@@ -16,13 +16,7 @@
 #include <stdbool.h>
 #include <sys/types.h>
 
-#ifdef WIN32
-#pragma pack(push, 1)
-#endif
 #include "pkcs11.h"
-#ifdef WIN32
-#pragma pack(pop)
-#endif
 #include <openssl/core_dispatch.h>
 #include <openssl/core_object.h>
 #include <openssl/types.h>
