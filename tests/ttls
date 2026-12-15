@@ -10,9 +10,9 @@ if [[ "$NSS_FIPS" = "1" ]] && [[ "$TOKENTYPE" = "softokn" ]]; then
 fi
 
 if command -v timeout >/dev/null 2>&1; then
-    TIMEOUT=timeout
+    TIMEOUT="timeout"
 elif command -v gtimeout >/dev/null 2>&1; then
-    TIMEOUT=gtimeout
+    TIMEOUT="gtimeout"
 else
     title "timeout or gtimeout not available"
     exit 77;
@@ -40,6 +40,11 @@ $CHECKER "${TESTBLDDIR}/tlssetkey" "${ECCRTURI}" "${ECPRIURI}"
 if [ -n "$ECBASE2URI" ]; then
     title PARA "Test setting cert/keys on TLS Context w/o pub key"
     $CHECKER "${TESTBLDDIR}/tlssetkey" "${ECCRT2URI}" "${ECPRI2URI}"
+fi
+
+if [ -n "$EDBASE2URI" ]; then
+    title PARA "Test setting cert/keys on TLS Context w/o pub key (ED25519)"
+    $CHECKER "${TESTBLDDIR}/tlssetkey" "${EDCRT2URI}" "${EDPRI2URI}"
 fi
 
 title PARA "Test an actual TLS connection"

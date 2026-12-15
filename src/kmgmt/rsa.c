@@ -24,8 +24,8 @@ DISPATCH_KEYMGMT_FN(rsa, gettable_params);
 extern const CK_BBOOL val_true;
 extern const CK_BBOOL val_false;
 
-#define RSA_PUBKEY_TEMPLATE_SIZE 8
-#define RSA_PRIVKEY_TEMPLATE_SIZE 17
+#define RSA_PUBKEY_TEMPLATE_SIZE 9
+#define RSA_PRIVKEY_TEMPLATE_SIZE 18
 _Static_assert(RSA_PUBKEY_TEMPLATE_SIZE <= P11PROV_PUBKEY_MAX_TEMPLATE_SIZE,
                "RSA public key template size exceeds maximum");
 _Static_assert(RSA_PRIVKEY_TEMPLATE_SIZE <= P11PROV_PRIVKEY_MAX_TEMPLATE_SIZE,
@@ -94,6 +94,11 @@ static int p11prov_rsa_get_template(P11PROV_OBJ *obj, CK_OBJECT_CLASS class,
     cnt++;
 
     template[cnt].type = CKA_TOKEN;
+    template[cnt].pValue = DISCARD_CONST(&val_false);
+    template[cnt].ulValueLen = sizeof(CK_BBOOL);
+    cnt++;
+
+    template[cnt].type = CKA_PRIVATE;
     template[cnt].pValue = DISCARD_CONST(&val_false);
     template[cnt].ulValueLen = sizeof(CK_BBOOL);
     cnt++;
@@ -678,6 +683,8 @@ static const OSSL_PARAM *p11prov_rsa_gettable_params(void *provctx)
     return params;
 }
 
+DEFINE_KEYMGMT_DUP(rsa, rsa)
+
 const OSSL_DISPATCH p11prov_rsa_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(rsa, NEW, new),
     DISPATCH_KEYMGMT_ELEM(rsa, GEN_CLEANUP, gen_cleanup),
@@ -686,6 +693,7 @@ const OSSL_DISPATCH p11prov_rsa_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(rsa, GEN_SET_PARAMS, gen_set_params),
     DISPATCH_KEYMGMT_ELEM(rsa, GEN, gen),
     DISPATCH_KEYMGMT_ELEM(kmgmt, FREE, free),
+    DISPATCH_KEYMGMT_ELEM(rsa, DUP, dup),
     DISPATCH_KEYMGMT_ELEM(rsa, LOAD, load),
     DISPATCH_KEYMGMT_ELEM(kmgmt, HAS, has),
     DISPATCH_KEYMGMT_ELEM(rsa, MATCH, match),
@@ -924,6 +932,7 @@ const OSSL_DISPATCH p11prov_rsapss_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(rsa, GEN_CLEANUP, gen_cleanup),
     DISPATCH_KEYMGMT_ELEM(rsa, LOAD, load),
     DISPATCH_KEYMGMT_ELEM(kmgmt, FREE, free),
+    DISPATCH_KEYMGMT_ELEM(rsa, DUP, dup),
     DISPATCH_KEYMGMT_ELEM(kmgmt, HAS, has),
     DISPATCH_KEYMGMT_ELEM(rsa, MATCH, match),
     DISPATCH_KEYMGMT_ELEM(rsa, IMPORT, import),

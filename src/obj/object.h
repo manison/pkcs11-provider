@@ -36,8 +36,8 @@ CK_OBJECT_CLASS p11prov_obj_get_class(P11PROV_OBJ *obj);
 CK_ATTRIBUTE *p11prov_obj_get_attr(P11PROV_OBJ *obj, CK_ATTRIBUTE_TYPE type);
 CK_ATTRIBUTE *p11prov_obj_get_public_attr(P11PROV_OBJ *obj,
                                           CK_ATTRIBUTE_TYPE type);
-#define P11PROV_PUBKEY_MAX_TEMPLATE_SIZE 8
-#define P11PROV_PRIVKEY_MAX_TEMPLATE_SIZE 17
+#define P11PROV_PUBKEY_MAX_TEMPLATE_SIZE 9
+#define P11PROV_PRIVKEY_MAX_TEMPLATE_SIZE 18
 typedef int (*p11prov_obj_get_template_fn)(P11PROV_OBJ *obj,
                                            CK_OBJECT_CLASS class,
                                            const OSSL_PARAM *params,
@@ -83,6 +83,7 @@ void *p11prov_obj_from_typed_reference(const void *reference,
                                        CK_KEY_TYPE key_type);
 P11PROV_SESSION *p11prov_obj_get_session_ref(P11PROV_OBJ *obj);
 void p11prov_obj_set_session_ref(P11PROV_OBJ *obj, P11PROV_SESSION *session);
+void p11prov_obj_set_owns_key(P11PROV_OBJ *obj);
 P11PROV_URI *p11prov_obj_get_refresh_uri(P11PROV_OBJ *obj);
 void p11prov_obj_set_class(P11PROV_OBJ *obj, CK_OBJECT_CLASS class);
 void p11prov_obj_set_key_type(P11PROV_OBJ *obj, CK_KEY_TYPE type);

@@ -28,7 +28,9 @@ SUPPORT_X25519=0
 SUPPORT_X448=0
 SUPPORT_RSA_PKCS1_ENCRYPTION=1
 SUPPORT_RSA_KEYGEN_PUBLIC_EXPONENT=1
+SUPPORT_RSA_OAEP_SHA1=1
 SUPPORT_TLSFUZZER=1
+SUPPORT_ECDH_X963_KDF=1
 SUPPORT_ALLOWED_MECHANISMS=0
 SUPPORT_SYMMETRIC=1
 SUPPORT_BLOCK_MODES="CBC OFB CFB CFB1 CFB8 CTR ECB"
@@ -75,6 +77,9 @@ if [[ "${PKCS11_PROVIDER_FORCE_FIPS_MODE}" = "1" || "$(cat /proc/sys/crypto/fips
     # generation
     SUPPORT_RSA_KEYGEN_PUBLIC_EXPONENT=0
 
+    # The FIPS does not allow SHA-1 for OAEP or MGF1
+    SUPPORT_RSA_OAEP_SHA1=0
+
     # TLS Fuzzer does not work well in FIPS mode
     SUPPORT_TLSFUZZER=0
 
@@ -120,6 +125,8 @@ elif [ "${TOKENTYPE}" == "kryoptic.nss" ]; then
     source "${TESTSSRCDIR}/kryoptic.nss-init.sh"
 elif [ "${TOKENTYPE}" == "kryoptic.multislot" ]; then
     source "${TESTSSRCDIR}/kryoptic.multislot-init.sh"
+elif [ "${TOKENTYPE}" == "freehsm" ]; then
+    source "${TESTSSRCDIR}/freehsm-init.sh"
 else
     echo "Unknown token type: $1"
     exit 1
@@ -494,7 +501,7 @@ ca_sign $TSTCRTN "My Test Cert 2" "$KEYID"
 ptool --delete-object --type pubkey --id "$KEYID" 2>&1
 
 BASE2URIWITHPINVALUE="pkcs11:id=${URIKEYID}?pin-value=${PINVALUE}"
-BASE2URIWITHPINSOURCE="pkcs11:id=${URIKEYID}?pin-source=${PINFILE}"
+BASE2URIWITHPINSOURCE="pkcs11:id=${URIKEYID}?pin-source=file:${PINFILE}"
 BASE2URI="pkcs11:id=${URIKEYID}"
 PRI2URI="pkcs11:type=private;id=${URIKEYID}"
 CRT2URI="pkcs11:type=cert;object=${TSTCRTN}"
@@ -517,7 +524,7 @@ ca_sign $TSTCRTN "My EC Cert 2" "$KEYID"
 ptool --delete-object --type pubkey --id "$KEYID" 2>&1
 
 ECBASE2URIWITHPINVALUE="pkcs11:id=${URIKEYID}?pin-value=${PINVALUE}"
-ECBASE2URIWITHPINSOURCE="pkcs11:id=${URIKEYID}?pin-source=file${PINFILE}"
+ECBASE2URIWITHPINSOURCE="pkcs11:id=${URIKEYID}?pin-source=file:${PINFILE}"
 ECBASE2URI="pkcs11:id=${URIKEYID}"
 ECPRI2URI="pkcs11:type=private;id=${URIKEYID}"
 ECCRT2URI="pkcs11:type=cert;object=${TSTCRTN}"
@@ -529,6 +536,31 @@ echo "${ECBASE2URI}"
 echo "${ECPRI2URI}"
 echo "${ECCRT2URI}"
 echo ""
+
+if [ "$SUPPORT_ED25519_KEY_GEN" -ne 0 ]; then
+    title PARA "generate ED25519 key pair, self-signed certificate, remove public key"
+    get_next_keyid
+    EDCRTN2="edCert2"
+
+    gen_keypair "$SUPPORT_ED25519_KEY_GEN" "EC:edwards25519" "ED25519" \
+                "${EDCRTN2}" "${KEYID}" "${URIKEYID}"
+    ca_sign $EDCRTN2 "My ED25519 Cert 2" "$KEYID"
+    ptool --delete-object --type pubkey --id "$KEYID" 2>&1
+
+    EDBASE2URIWITHPINVALUE="pkcs11:id=${URIKEYID}?pin-value=${PINVALUE}"
+    EDBASE2URIWITHPINSOURCE="pkcs11:id=${URIKEYID}?pin-source=file:${PINFILE}"
+    EDBASE2URI="pkcs11:id=${URIKEYID}"
+    EDPRI2URI="pkcs11:type=private;id=${URIKEYID}"
+    EDCRT2URI="pkcs11:type=cert;object=${EDCRTN2}"
+
+    title LINE "ED25519 2 PKCS11 URIS"
+    echo "${EDBASE2URIWITHPINVALUE}"
+    echo "${EDBASE2URIWITHPINSOURCE}"
+    echo "${EDBASE2URI}"
+    echo "${EDPRI2URI}"
+    echo "${EDCRT2URI}"
+    echo ""
+fi
 
 if [ -z "${ENABLE_EXPLICIT_EC_TEST}" ]; then
     title PARA "explicit EC unsupported"
@@ -615,7 +647,7 @@ if [ "${SUPPORT_ALLOWED_MECHANISMS}" -eq 1 ]; then
     TSTCRTN="testRsaPss2Cert"
     MECHS="SHA256-RSA-PKCS-PSS"
 
-    ptool --keypairgen --key-type="RSA:3092" --id="$KEYID" \
+    ptool --keypairgen --key-type="RSA:3072" --id="$KEYID" \
           --label="${TSTCRTN}" --allowed-mechanisms "$MECHS" 2>&1
     ca_sign "${TSTCRTN}" "My RsaPss2 Cert" "$KEYID" "PSS-SHA256"
 
@@ -735,6 +767,8 @@ export SUPPORT_SLH_DSA="${SUPPORT_SLH_DSA}"
 export SUPPORT_RSA_PKCS1_ENCRYPTION="${SUPPORT_RSA_PKCS1_ENCRYPTION}"
 export SUPPORT_RSA_KEYGEN_PUBLIC_EXPONENT="${SUPPORT_RSA_KEYGEN_PUBLIC_EXPONENT}"
 export SUPPORT_TLSFUZZER="${SUPPORT_TLSFUZZER}"
+export SUPPORT_ECDH_X963_KDF="${SUPPORT_ECDH_X963_KDF}"
+export SUPPORT_RSA_OAEP_SHA1="${SUPPORT_RSA_OAEP_SHA1}"
 export SUPPORT_ALLOWED_MECHANISMS="${SUPPORT_ALLOWED_MECHANISMS}"
 export SUPPORT_SKEY="${SUPPORT_SKEY}"
 export SUPPORT_SYMMETRIC="${SUPPORT_SYMMETRIC}"
@@ -778,8 +812,8 @@ export ECPEERPUBURI="${ECPEERPUBURI}"
 export ECPEERPRIURI="${ECPEERPRIURI}"
 export ECPEERCRTURI="${ECPEERCRTURI}"
 
-export BASE2URIWITHPINVALUE="${BASEURIWITHPINVALUE}"
-export BASE2URIWITHPINSOURCE="${BASEURIWITHPINSOURCE}"
+export BASE2URIWITHPINVALUE="${BASE2URIWITHPINVALUE}"
+export BASE2URIWITHPINSOURCE="${BASE2URIWITHPINSOURCE}"
 export BASE2URI="${BASE2URI}"
 export PRI2URI="${PRI2URI}"
 export CRT2URI="${CRT2URI}"
@@ -807,6 +841,17 @@ export EDBASEURI="${EDBASEURI}"
 export EDPUBURI="${EDPUBURI}"
 export EDPRIURI="${EDPRIURI}"
 export EDCRTURI="${EDCRTURI}"
+DBGSCRIPT
+fi
+
+if [ -n "${EDBASE2URI}" ]; then
+    cat >> "${TMPPDIR}/testvars" <<DBGSCRIPT
+
+export EDBASE2URIWITHPINVALUE="${EDBASE2URIWITHPINVALUE}"
+export EDBASE2URIWITHPINSOURCE="${EDBASE2URIWITHPINSOURCE}"
+export EDBASE2URI="${EDBASE2URI}"
+export EDPRI2URI="${EDPRI2URI}"
+export EDCRT2URI="${EDCRT2URI}"
 DBGSCRIPT
 fi
 
@@ -888,6 +933,7 @@ export PRIURI2WITHPINVALUE="${PRIURI2WITHPINVALUE}"
 export BASEURI2="${BASEURI2}"
 export PUBURI2="${PUBURI2}"
 export PRIURI2="${PRIURI2}"
+export PIN2VALUE="${PIN2VALUE}"
 DBGSCRIPT
 fi
 

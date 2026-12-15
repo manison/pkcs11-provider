@@ -38,7 +38,7 @@ softhsm_token_setup()
     chown -R apache:apache "$WORKDIR"
 
     usermod -a -G ods apache
-    cp -rnp /var/lib/softhsm/tokens{,.bck}
+    cp -Rnp /var/lib/softhsm/tokens{,.bck}
     runuser -u apache -- \
         softhsm2-util --init-token --free --label softtoken --pin $PIN --so-pin $PIN
     TOKENURL=$(p11tool --list-token-urls | grep "softtoken")
@@ -78,7 +78,7 @@ pkcs11_provider_setup()
         echo "Skipped (running in Github Actions)"
     else
         git clone \
-            "${GIT_URL:-"https://github.com/latchset/pkcs11-provider.git"}" \
+            "${GIT_URL:-"https://github.com/openssl-projects/pkcs11-provider.git"}" \
             "${WORKDIR}"/pkcs11-provider
         pushd "$WORKDIR"/pkcs11-provider
         git checkout "${GIT_REF:-"main"}"
@@ -154,7 +154,7 @@ httpd_test()
 }
 
 # shellcheck disable=SC2317
-cleanup() 
+cleanup()
 {
     title PARA "Clean-up"
 

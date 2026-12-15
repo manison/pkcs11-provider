@@ -41,8 +41,8 @@ DISPATCH_KEYMGMT_FN(slhdsa, gettable_params);
 extern const CK_BBOOL val_true;
 extern const CK_BBOOL val_false;
 
-#define SLHDSA_PUBKEY_TEMPLATE_SIZE 6
-#define SLHDSA_PRIVKEY_TEMPLATE_SIZE 10
+#define SLHDSA_PUBKEY_TEMPLATE_SIZE 7
+#define SLHDSA_PRIVKEY_TEMPLATE_SIZE 11
 _Static_assert(SLHDSA_PUBKEY_TEMPLATE_SIZE <= P11PROV_PUBKEY_MAX_TEMPLATE_SIZE,
                "SLH-DSA public key template size exceeds maximum");
 _Static_assert(SLHDSA_PRIVKEY_TEMPLATE_SIZE
@@ -71,6 +71,11 @@ static int p11prov_slhdsa_get_template(P11PROV_OBJ *obj, CK_OBJECT_CLASS class,
     cnt++;
 
     template[cnt].type = CKA_TOKEN;
+    template[cnt].pValue = DISCARD_CONST(&val_false);
+    template[cnt].ulValueLen = sizeof(CK_BBOOL);
+    cnt++;
+
+    template[cnt].type = CKA_PRIVATE;
     template[cnt].pValue = DISCARD_CONST(&val_false);
     template[cnt].ulValueLen = sizeof(CK_BBOOL);
     cnt++;
@@ -597,6 +602,7 @@ static const OSSL_PARAM *p11prov_slhdsa_gettable_params(void *provctx)
 #define p11prov_slhdsa_export p11prov_kmgmt_export
 
 #define SLHDSA_KEYMGMT_FUNCTIONS(name) \
+    DEFINE_KEYMGMT_DUP(slhdsa_##name, slhdsa) \
     const OSSL_DISPATCH p11prov_slhdsa_##name##_keymgmt_functions[] = { \
         DISPATCH_KEYMGMT_ELEM(slhdsa_##name, NEW, new), \
         DISPATCH_KEYMGMT_ELEM(slhdsa_##name, GEN_INIT, gen_init), \
@@ -607,6 +613,7 @@ static const OSSL_PARAM *p11prov_slhdsa_gettable_params(void *provctx)
                               gen_settable_params), \
         DISPATCH_KEYMGMT_ELEM(slhdsa, LOAD, load), \
         DISPATCH_KEYMGMT_ELEM(kmgmt, FREE, free), \
+        DISPATCH_KEYMGMT_ELEM(slhdsa_##name, DUP, dup), \
         DISPATCH_KEYMGMT_ELEM(kmgmt, HAS, has), \
         DISPATCH_KEYMGMT_ELEM(slhdsa, MATCH, match), \
         DISPATCH_KEYMGMT_ELEM(slhdsa, IMPORT, import), \

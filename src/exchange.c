@@ -34,7 +34,7 @@ typedef struct p11prov_exch_ctx P11PROV_EXCH_CTX;
         .digest = CKM_SHA3_##bits, .kdf = CKD_SHA3_##bits##_KDF \
     }
 /* only the ones we can support */
-static struct {
+static const struct {
     CK_MECHANISM_TYPE digest;
     CK_RSA_PKCS_MGF_TYPE kdf;
 } kdf_map[] = {
@@ -236,9 +236,11 @@ static void *p11prov_ecdh_derive_skey(void *ctx, const char *key_type,
     CK_BBOOL val_true = CK_TRUE;
     CK_BBOOL val_false = CK_FALSE;
     CK_ULONG key_size = keylen;
-    CK_ATTRIBUTE key_template[6] = {
+    CK_ATTRIBUTE key_template[7] = {
         { CKA_CLASS, &key_class, sizeof(key_class) },
         { CKA_KEY_TYPE, &keytype, sizeof(keytype) },
+        /* public, so that it can be derived without a login */
+        { CKA_PRIVATE, &val_false, sizeof(val_false) },
         /* To be maximally compatible with OpenSSL not fully
          * EVP_SKEY aware, we create ephemeral keys as unconditionally
          * exractable for now, eventually we may change this to allow
@@ -303,6 +305,8 @@ static void *p11prov_ecdh_derive_skey(void *ctx, const char *key_type,
     if (ret != CKR_OK) {
         return NULL;
     }
+    /* the context may derive more than once, drop the previous copy */
+    OPENSSL_free(ecdhctx->ecdh_params.pPublicData);
     ecdhctx->ecdh_params.pPublicData = point.pValue;
     ecdhctx->ecdh_params.ulPublicDataLen = point.ulValueLen;
 
@@ -329,6 +333,8 @@ static void *p11prov_ecdh_derive_skey(void *ctx, const char *key_type,
     if (ret != CKR_OK) {
         return NULL;
     }
+    /* a session object made for this derivation only */
+    p11prov_obj_set_owns_key(skey);
 
     return skey;
 }
@@ -341,18 +347,41 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
     P11PROV_OBJ *skey;
     CK_OBJECT_HANDLE secret_handle;
     struct fetch_attrs attrs[1];
+    CK_ULONG key_size;
     int num = 0;
     CK_RV ret;
     int err = RET_OSSL_ERR;
+    unsigned char *full = NULL;
+    size_t reqlen;
 
+    key_size = p11prov_obj_get_key_size(ecdhctx->key);
     if (!secret) {
-        *psecretlen = p11prov_obj_get_key_size(ecdhctx->key);
+        *psecretlen = key_size;
         return RET_OSSL_OK;
     }
 
-    skey = p11prov_ecdh_derive_skey(ctx, "GENERIC-SECRET", NULL, NULL, outlen,
+    /* A buffer larger than the shared secret must not change the secret */
+    if (key_size != CK_UNAVAILABLE_INFORMATION && outlen > key_size) {
+        outlen = key_size;
+    }
+
+    /* PKCS#11 truncates a derived key from the leading end, but OpenSSL
+     * returns the leading bytes of the shared secret, so without a KDF get
+     * the whole secret and truncate it here. */
+    reqlen = outlen;
+    if (ecdhctx->ecdh_params.kdf == CKD_NULL
+        && key_size != CK_UNAVAILABLE_INFORMATION && outlen < key_size) {
+        reqlen = key_size;
+        full = OPENSSL_malloc(reqlen);
+        if (!full) {
+            return RET_OSSL_ERR;
+        }
+    }
+
+    skey = p11prov_ecdh_derive_skey(ctx, "GENERIC-SECRET", NULL, NULL, reqlen,
                                     params);
     if (!skey) {
+        OPENSSL_free(full);
         return RET_OSSL_ERR;
     }
 
@@ -363,7 +392,7 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
         goto done;
     }
 
-    FA_SET_BUF_VAL(attrs, num, CKA_VALUE, secret, outlen, true);
+    FA_SET_BUF_VAL(attrs, num, CKA_VALUE, full ? full : secret, reqlen, true);
     ret = p11prov_fetch_attributes(ecdhctx->provctx, ecdhctx->session,
                                    secret_handle, attrs, num);
     if (ret != CKR_OK) {
@@ -371,9 +400,14 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
         goto done;
     }
     FA_GET_LEN(attrs, 0, *psecretlen);
+    if (full) {
+        memcpy(secret, full, outlen);
+        *psecretlen = outlen;
+    }
     err = RET_OSSL_OK;
 
 done:
+    OPENSSL_clear_free(full, reqlen);
     p11prov_obj_free(skey);
     return err;
 }

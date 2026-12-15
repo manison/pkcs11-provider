@@ -22,8 +22,8 @@ DISPATCH_KEYMGMT_FN(mldsa, gettable_params);
 extern const CK_BBOOL val_true;
 extern const CK_BBOOL val_false;
 
-#define MLDSA_PUBKEY_TEMPLATE_SIZE 6
-#define MLDSA_PRIVKEY_TEMPLATE_SIZE 10
+#define MLDSA_PUBKEY_TEMPLATE_SIZE 7
+#define MLDSA_PRIVKEY_TEMPLATE_SIZE 11
 _Static_assert(MLDSA_PUBKEY_TEMPLATE_SIZE <= P11PROV_PUBKEY_MAX_TEMPLATE_SIZE,
                "ML-DSA public key template size exceeds maximum");
 _Static_assert(MLDSA_PRIVKEY_TEMPLATE_SIZE <= P11PROV_PRIVKEY_MAX_TEMPLATE_SIZE,
@@ -51,6 +51,11 @@ static int p11prov_mldsa_get_template(P11PROV_OBJ *obj, CK_OBJECT_CLASS class,
     cnt++;
 
     template[cnt].type = CKA_TOKEN;
+    template[cnt].pValue = DISCARD_CONST(&val_false);
+    template[cnt].ulValueLen = sizeof(CK_BBOOL);
+    cnt++;
+
+    template[cnt].type = CKA_PRIVATE;
     template[cnt].pValue = DISCARD_CONST(&val_false);
     template[cnt].ulValueLen = sizeof(CK_BBOOL);
     cnt++;
@@ -527,6 +532,8 @@ static const OSSL_PARAM *p11prov_mldsa_gettable_params(void *provctx)
 #define p11prov_mldsa_has p11prov_kmgmt_has
 #define p11prov_mldsa_export p11prov_kmgmt_export
 
+DEFINE_KEYMGMT_DUP(mldsa_44, mldsa)
+
 const OSSL_DISPATCH p11prov_mldsa44_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(mldsa_44, NEW, new),
     DISPATCH_KEYMGMT_ELEM(mldsa_44, GEN_INIT, gen_init),
@@ -536,6 +543,7 @@ const OSSL_DISPATCH p11prov_mldsa44_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(mldsa, GEN_SETTABLE_PARAMS, gen_settable_params),
     DISPATCH_KEYMGMT_ELEM(mldsa, LOAD, load),
     DISPATCH_KEYMGMT_ELEM(kmgmt, FREE, free),
+    DISPATCH_KEYMGMT_ELEM(mldsa_44, DUP, dup),
     DISPATCH_KEYMGMT_ELEM(kmgmt, HAS, has),
     DISPATCH_KEYMGMT_ELEM(mldsa, MATCH, match),
     DISPATCH_KEYMGMT_ELEM(mldsa, IMPORT, import),
@@ -546,6 +554,8 @@ const OSSL_DISPATCH p11prov_mldsa44_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(mldsa, GETTABLE_PARAMS, gettable_params),
     { 0, NULL },
 };
+
+DEFINE_KEYMGMT_DUP(mldsa_65, mldsa)
 
 const OSSL_DISPATCH p11prov_mldsa65_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(mldsa_65, NEW, new),
@@ -556,6 +566,7 @@ const OSSL_DISPATCH p11prov_mldsa65_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(mldsa, GEN_SETTABLE_PARAMS, gen_settable_params),
     DISPATCH_KEYMGMT_ELEM(mldsa, LOAD, load),
     DISPATCH_KEYMGMT_ELEM(kmgmt, FREE, free),
+    DISPATCH_KEYMGMT_ELEM(mldsa_65, DUP, dup),
     DISPATCH_KEYMGMT_ELEM(kmgmt, HAS, has),
     DISPATCH_KEYMGMT_ELEM(mldsa, MATCH, match),
     DISPATCH_KEYMGMT_ELEM(mldsa, IMPORT, import),
@@ -567,6 +578,8 @@ const OSSL_DISPATCH p11prov_mldsa65_keymgmt_functions[] = {
     { 0, NULL },
 };
 
+DEFINE_KEYMGMT_DUP(mldsa_87, mldsa)
+
 const OSSL_DISPATCH p11prov_mldsa87_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(mldsa_87, NEW, new),
     DISPATCH_KEYMGMT_ELEM(mldsa_87, GEN_INIT, gen_init),
@@ -576,6 +589,7 @@ const OSSL_DISPATCH p11prov_mldsa87_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(mldsa, GEN_SETTABLE_PARAMS, gen_settable_params),
     DISPATCH_KEYMGMT_ELEM(mldsa, LOAD, load),
     DISPATCH_KEYMGMT_ELEM(kmgmt, FREE, free),
+    DISPATCH_KEYMGMT_ELEM(mldsa_87, DUP, dup),
     DISPATCH_KEYMGMT_ELEM(kmgmt, HAS, has),
     DISPATCH_KEYMGMT_ELEM(mldsa, MATCH, match),
     DISPATCH_KEYMGMT_ELEM(mldsa, IMPORT, import),

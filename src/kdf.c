@@ -198,6 +198,9 @@ static CK_RV inner_pkcs11_key(P11PROV_KDF_CTX *hkdfctx,
     return CKR_OK;
 }
 
+/* Reads the value of the object a CKM_HKDF_DATA derivation made, then
+ * destroys the object: the caller only wanted the bytes. Without this every
+ * HKDF and TLS 1.3 key-schedule step left a session object on the token. */
 static int inner_extract_key_value(P11PROV_CTX *ctx, P11PROV_SESSION *session,
                                    CK_OBJECT_HANDLE dkey_handle,
                                    unsigned char *key, size_t keylen)
@@ -205,11 +208,16 @@ static int inner_extract_key_value(P11PROV_CTX *ctx, P11PROV_SESSION *session,
     CK_ULONG key_size;
     struct fetch_attrs attrs[1];
     int num = 0;
-    CK_RV ret;
+    CK_RV ret, dret;
 
     P11PROV_debug("HKDF derived key handle: %lu", dkey_handle);
     FA_SET_BUF_VAL(attrs, num, CKA_VALUE, key, keylen, true);
     ret = p11prov_fetch_attributes(ctx, session, dkey_handle, attrs, num);
+    dret = p11prov_DestroyObject(ctx, p11prov_session_handle(session),
+                                 dkey_handle);
+    if (dret != CKR_OK) {
+        P11PROV_debug("Failed to destroy HKDF derived object. Error %lx", dret);
+    }
     if (ret != CKR_OK) {
         P11PROV_raise(ctx, ret, "Failed to retrieve derived key");
         return ret;
@@ -234,9 +242,11 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
     CK_BBOOL val_false = CK_FALSE;
     CK_BBOOL val_true = CK_TRUE;
     CK_ULONG key_size = keylen;
-    CK_ATTRIBUTE key_template[6] = {
+    CK_ATTRIBUTE key_template[7] = {
         { CKA_CLASS, &class, sizeof(class) },
         { CKA_TOKEN, &val_false, sizeof(val_false) },
+        /* public, so that it can be derived without a login */
+        { CKA_PRIVATE, &val_false, sizeof(val_false) },
         { CKA_VALUE_LEN, &key_size, sizeof(key_size) },
         { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
         { CKA_SENSITIVE, &val_false, sizeof(val_false) },
@@ -247,10 +257,10 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
 
     if (mechanism->mechanism == CKM_HKDF_DERIVE) {
         class = CKO_SECRET_KEY;
-        key_tmpl_len = 6;
+        key_tmpl_len = 7;
     } else if (mechanism->mechanism == CKM_HKDF_DATA) {
         class = CKO_DATA;
-        key_tmpl_len = 3;
+        key_tmpl_len = 4;
     } else {
         ret = CKR_ARGUMENTS_BAD;
         P11PROV_raise(ctx, ret, "Invalid mechanism type: %lu",
@@ -297,6 +307,31 @@ static int p11prov_hkdf_format_params(P11PROV_KDF_CTX *hkdfctx,
     return CKR_OK;
 }
 
+/* In extract-only mode the output is the PRK, exactly one digest long.
+ * Reject any other output length before deriving, like the default provider
+ * does. */
+static int p11prov_hkdf_check_extract_len(P11PROV_KDF_CTX *hkdfctx,
+                                          size_t keylen)
+{
+    size_t hashlen = 0;
+    CK_RV ret;
+
+    if (hkdfctx->mode != EVP_KDF_HKDF_MODE_EXTRACT_ONLY) {
+        return RET_OSSL_OK;
+    }
+
+    ret = p11prov_digest_get_digest_size(hkdfctx->hash_mech, &hashlen);
+    if (ret != CKR_OK) {
+        ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_DIGEST);
+        return RET_OSSL_ERR;
+    }
+    if (keylen != hashlen) {
+        ERR_raise(ERR_LIB_PROV, PROV_R_WRONG_OUTPUT_BUFFER_SIZE);
+        return RET_OSSL_ERR;
+    }
+    return RET_OSSL_OK;
+}
+
 static int p11prov_hkdf_derive(void *ctx, unsigned char *key, size_t keylen,
                                const OSSL_PARAM params[])
 {
@@ -334,6 +369,10 @@ static int p11prov_hkdf_derive(void *ctx, unsigned char *key, size_t keylen,
     ret = p11prov_hkdf_format_params(hkdfctx, &ck_params);
     if (ret != CKR_OK) {
         P11PROV_raise(hkdfctx->provctx, ret, "Invalid params");
+        return RET_OSSL_ERR;
+    }
+
+    if (p11prov_hkdf_check_extract_len(hkdfctx, keylen) != RET_OSSL_OK) {
         return RET_OSSL_ERR;
     }
 
@@ -433,6 +472,8 @@ static void *p11prov_hkdf_derive_skey(void *ctx, const char *key_type,
     if (ret != CKR_OK) {
         return NULL;
     }
+    /* a session object made for this derivation only */
+    p11prov_obj_set_owns_key(dkey_object);
 
     return dkey_object;
 }
@@ -472,7 +513,8 @@ p11prov_tls13_expand_label(P11PROV_KDF_CTX *hkdfctx, P11PROV_OBJ *keyobj,
         .bExtract = CK_FALSE,
         .bExpand = CK_TRUE,
         .prfHashMechanism = hkdfctx->hash_mech,
-        .ulSaltType = 0,
+        /* ulSaltType must name a salt type even without the extract step */
+        .ulSaltType = CKF_HKDF_SALT_NULL,
         .pSalt = NULL,
         .ulSaltLen = 0,
         .hSaltKey = CK_INVALID_HANDLE,
@@ -653,6 +695,10 @@ static int p11prov_tls13_kdf_derive(void *ctx, unsigned char *key,
         return RET_OSSL_ERR;
     }
 
+    if (p11prov_hkdf_check_extract_len(hkdfctx, keylen) != RET_OSSL_OK) {
+        return RET_OSSL_ERR;
+    }
+
     switch (hkdfctx->mode) {
     case EVP_KDF_HKDF_MODE_EXPAND_ONLY:
         if (hkdfctx->key == NULL) {
@@ -755,8 +801,9 @@ static void *p11prov_tls13_kdf_derive_skey(void *ctx, const char *key_type,
 
     ret = p11prov_obj_from_handle(hkdfctx->provctx, hkdfctx->session,
                                   dkey_handle, &dkey_object);
-    if (ret != CKR_OK) {
-        /* dkey_object will be NULL */
+    if (ret == CKR_OK) {
+        /* a session object made for this derivation only */
+        p11prov_obj_set_owns_key(dkey_object);
     }
 
 done:

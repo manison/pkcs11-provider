@@ -88,7 +88,8 @@ struct p11prov_cipher_ctx {
      * in the lower cipher layer, so we have to do it here as well
      * for compatibility ... */
     unsigned int tlsver;
-    size_t tlsmacsize;
+    size_t tlsmacsize; /* size of the MAC in the next record */
+    size_t tlsmac_alloc; /* length of the saved MAC allocation */
     unsigned char *tlsmac;
 
     size_t ivsize;
@@ -140,7 +141,7 @@ static const OSSL_PARAM *p11prov_cipher_gettable_params(void *provctx)
     return cipher_gettable_params;
 }
 
-static struct {
+static const struct {
     const char *name;
     int flag;
 } param_to_flag[] = {
@@ -285,6 +286,13 @@ static void p11prov_cipher_free_mech(CK_MECHANISM_PTR mech)
     OPENSSL_clear_free(mech->pParameter, mech->ulParameterLen);
 }
 
+static void p11prov_cipher_free_tlsmac(struct p11prov_cipher_ctx *cctx)
+{
+    OPENSSL_clear_free(cctx->tlsmac, cctx->tlsmac_alloc);
+    cctx->tlsmac = NULL;
+    cctx->tlsmac_alloc = 0;
+}
+
 static void p11prov_cipher_freectx(void *ctx)
 {
     struct p11prov_cipher_ctx *cctx = (struct p11prov_cipher_ctx *)ctx;
@@ -342,7 +350,7 @@ static void p11prov_cipher_freectx(void *ctx)
 
     p11prov_obj_free(cctx->key);
     p11prov_cipher_free_mech(&cctx->mech);
-    OPENSSL_clear_free(cctx->tlsmac, cctx->tlsmacsize);
+    p11prov_cipher_free_tlsmac(cctx);
     OPENSSL_clear_free(cctx, sizeof(struct p11prov_cipher_ctx));
 }
 
@@ -759,10 +767,18 @@ static CK_RV tlsunpad(struct p11prov_cipher_ctx *cctx, unsigned char *out,
     CK_RV rv = CKR_GENERAL_ERROR;
     CK_ULONG overhead = cctx->tlsmacsize + 1; /* mac size + padlen byte */
     CK_ULONG maxcheck = MAX_PADDING;
-    CK_ULONG padsize = out[inlen - 1];
+    CK_ULONG padsize;
     CK_ULONG olen = inlen;
     CK_ULONG pass;
     CK_ULONG i, j;
+
+    /* inlen is public, so it can be checked normally: a record must hold
+     * at least one block, plus the explicit IV for TLS 1.1 and 1.2 */
+    if (inlen < AESBLOCK
+        || (cctx->tlsver != TLS1_VERSION && inlen < 2 * AESBLOCK)) {
+        return CKR_BUFFER_TOO_SMALL;
+    }
+    padsize = out[inlen - 1];
 
     /* Remove explicit IV for TLS 1.1 and 1.2 */
     if (cctx->tlsver != TLS1_VERSION) {
@@ -818,8 +834,10 @@ static CK_RV tlsunpad(struct p11prov_cipher_ctx *cctx, unsigned char *out,
         /* allocate space for the mac */
         cctx->tlsmac = OPENSSL_zalloc(cctx->tlsmacsize);
         if (!cctx->tlsmac) {
+            cctx->tlsmac_alloc = 0;
             return CKR_GENERAL_ERROR;
         }
+        cctx->tlsmac_alloc = cctx->tlsmacsize;
 
         /* random mac we return if something is wrong */
         err = RAND_bytes_ex(p11prov_ctx_get_libctx(cctx->provctx), randmac,
@@ -1087,10 +1105,7 @@ static int p11prov_cipher_update(void *ctx, unsigned char *out, size_t *outl,
                 return RET_OSSL_ERR;
             }
             /* remove padding and fill in tlsmac as needed */
-            if (cctx->tlsmac) {
-                OPENSSL_clear_free(cctx->tlsmac, cctx->tlsmacsize);
-                cctx->tlsmac = NULL;
-            }
+            p11prov_cipher_free_tlsmac(cctx);
 
             /* Assumes inlen = outlen on correct decryption */
             rv = tlsunpad(cctx, out, inlen, &outlen);
@@ -1347,7 +1362,7 @@ static int p11prov_common_get_ctx_params(void *ctx, OSSL_PARAM params[])
 
     p = OSSL_PARAM_locate(params, OSSL_CIPHER_PARAM_TLS_MAC);
     if (p) {
-        ret = OSSL_PARAM_set_octet_ptr(p, cctx->tlsmac, cctx->tlsmacsize);
+        ret = OSSL_PARAM_set_octet_ptr(p, cctx->tlsmac, cctx->tlsmac_alloc);
         if (ret != RET_OSSL_OK) {
             ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER);
             return RET_OSSL_ERR;
@@ -1626,7 +1641,7 @@ static const OSSL_PARAM p11prov_aes_generic_gettable_ctx_params[] = {
     OSSL_PARAM_uint(OSSL_CIPHER_PARAM_NUM, NULL),
     OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_IV, NULL, 0),
     OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_UPDATED_IV, NULL, 0),
-    OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_TLS_MAC, NULL, 0),
+    OSSL_PARAM_octet_ptr(OSSL_CIPHER_PARAM_TLS_MAC, NULL, 0),
     OSSL_PARAM_END
 };
 
@@ -1650,6 +1665,7 @@ static const OSSL_PARAM *p11prov_common_gettable_ctx_params(void *vctx,
 
     switch (ctx->mech.mechanism) {
     case CKM_AES_ECB:
+    case CKM_AES_CBC:
     case CKM_AES_CBC_PAD:
     case CKM_AES_OFB:
     case CKM_AES_CFB128:
@@ -1694,6 +1710,7 @@ static const OSSL_PARAM *p11prov_common_settable_ctx_params(void *vctx,
     }
     switch (ctx->mech.mechanism) {
     case CKM_AES_ECB:
+    case CKM_AES_CBC:
     case CKM_AES_CBC_PAD:
     case CKM_AES_OFB:
     case CKM_AES_CFB128:

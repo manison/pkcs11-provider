@@ -83,9 +83,22 @@ if get_option('b_sanitize') == 'address'
     checker = 'env @0@=@1@'.format(preload_env_var, fake_dlclose.full_path())
   endif
 
+  lsan_supp_conf = configuration_data()
+  crypto_version = libcrypto.version()
+  if crypto_version.version_compare('<= 4.0.3') or crypto_version.version_compare('== 4.1.0')
+    # Fixed upstream in master's PR: https://github.com/openssl/openssl/pull/33643
+    lsan_supp_conf.set('EXTRA_LEAK_SUPPRESSIONS', 'leak:skeymgmt_from_algorithm')
+  else
+    lsan_supp_conf.set('EXTRA_LEAK_SUPPRESSIONS', '')
+  endif
+  lsan_supp = configure_file(
+    input: 'lsan.supp.in',
+    output: 'lsan.supp',
+    configuration: lsan_supp_conf,
+  )
   add_env = {
     'ASAN_OPTIONS': 'fast_unwind_on_malloc=0:detect_leaks=1',
-    'LSAN_OPTIONS': 'suppressions=@0@/lsan.supp'.format(meson.current_source_dir()),
+    'LSAN_OPTIONS': 'suppressions=@0@'.format(lsan_supp.full_path()),
     'CHECKER': checker,
   }
 
@@ -97,6 +110,7 @@ endif
 
 test_programs = {
   'tsession': ['tsession.c'],
+  'tsigbuf': ['tsigbuf.c', 'util.c'],
   'tgenkey': ['tgenkey.c', 'util.c'],
   'tlsctx': ['tlsctx.c', 'util.c'],
   'tlssetkey': ['tlssetkey.c', 'util.c'],
@@ -104,6 +118,7 @@ test_programs = {
   'tdigest_dupctx': ['tdigest_dupctx.c'],
   'treadkeys': ['treadkeys.c'],
   'tcmpkeys': ['tcmpkeys.c', 'util.c'],
+  'tdupkey': ['tdupkey.c', 'util.c'],
   'tecpubparams': ['tecpubparams.c', 'util.c'],
   'tcachekeys': ['tcachekeys.c', 'util.c'],
   'tfork': ['tfork.c', 'util.c'],
@@ -116,8 +131,12 @@ test_programs = {
   'tecx': ['tecx.c', 'util.c'],
   'tskey-kdf': ['tskey_kdf.c', 'util.c'],
   'taead': ['taead.c', 'util.c'],
+  'ttlsmac': ['ttlsmac.c'],
   'tsshkdf': ['tsshkdf.c', 'util.c'],
+  'thkdfextract': ['thkdfextract.c', 'util.c'],
   'loadprov': ['loadprov.c', 'util.c'],
+  'trsaraw': ['trsaraw.c', 'util.c'],
+  'tsignmsg': ['tsignmsg.c', 'util.c'],
 }
 
 test_executables = []
@@ -145,7 +164,7 @@ uri_parse_test = executable(
 )
 
 setup_script=find_program('setup.sh')
-all_suites=['softokn', 'softhsm', 'kryoptic', 'kryoptic.nss']
+all_suites=['softokn', 'softhsm', 'kryoptic', 'kryoptic.nss', 'freehsm']
 test(
   'ec-point-decode',
   ec_point_test,
@@ -170,44 +189,57 @@ endforeach
 
 tests = {
   'basic': {'suites': all_suites},
-  'mlkem': {'suites': ['kryoptic']},
-  'mldsa': {'suites': ['kryoptic']},
-  'slhdsa': {'suites': ['kryoptic']},
+  'mlkem': {'suites': ['kryoptic', 'freehsm']},
+  'mldsa': {'suites': ['kryoptic', 'freehsm']},
+  'slhdsa': {'suites': ['kryoptic', 'freehsm']},
   'pubkey': {'suites': all_suites},
   'certs': {'suites': all_suites},
   'ecc': {'suites': all_suites},
-  'edwards': {'suites': ['softhsm', 'kryoptic', 'kryoptic.nss']},
+  'edwards': {'suites': ['softhsm', 'kryoptic', 'kryoptic.nss', 'freehsm']},
   'ecdh': {'suites': all_suites},
   'democa': {'suites': all_suites, 'is_parallel': false},
   'digest': {'suites': all_suites},
   'fork': {'suites': all_suites},
-  'oaepsha2': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
-  'hkdf': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
+  'oaepsha2': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm']},
+  'hkdf': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm']},
+  'hkdfextract': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm']},
   'sshkdf': {'suites': all_suites},
-  'imported' : {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
+  'imported' : {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm']},
   'pem_encoder': {'suites': all_suites},
   'rsa': {'suites': all_suites},
+  'rsaraw': {'suites': ['softokn', 'freehsm']},
   'rsapss': {'suites': all_suites},
-  'rsapssam': {'suites': ['softhsm', 'kryoptic']},
+  'rsapssam': {'suites': ['softhsm', 'kryoptic', 'freehsm']},
   'genkey': {'suites': all_suites},
   'cachekeys': {'suites': all_suites},
   'pkey': {'suites': all_suites},
-  'pkey_provider': {'suites': ['kryoptic', 'kryoptic.nss', 'softokn']},
+  'pkey_provider': {'suites': ['kryoptic', 'kryoptic.nss', 'softokn', 'freehsm']},
   'session': {'suites': all_suites},
-  'skey': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss'], 'timeout': 90},
+  'sigbuf': {'suites': ['softokn', 'freehsm']},
+  'skey': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm'], 'timeout': 90},
   'rand': {'suites': all_suites},
   'readkeys': {'suites': all_suites},
   'tls': {'suites': all_suites, 'is_parallel': false, 'timeout': 60},
   'tlsfuzzer': {'suites': all_suites, 'timeout': 90},
-  'uri': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss'], 'timeout': 90},
-  'ecxc': {'suites': ['softhsm', 'kryoptic', 'kryoptic.nss']},
-  'cms': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
+  'uri': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm'], 'timeout': 90},
+  'ecxc': {'suites': ['softhsm', 'kryoptic', 'kryoptic.nss', 'freehsm']},
+  'cms': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm']},
   'pinlock': {'suites': ['kryoptic']},
-  'aead': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
+  'aead': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm']},
+  'tlsmac': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm']},
   'op_state': {'suites': all_suites},
   'defaultslot': {'suites': ['kryoptic.multislot']},
   'slotpin': {'suites': ['kryoptic.multislot']},
+  'signmsgrsa': {'suites': all_suites},
+  'signmsgecdsa': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss', 'freehsm'] },
 }
+
+# Tests not run against FreeHSM 2.10: its C_ functions can leave OpenSSL
+# errors on the error queue the module shares with the application, and
+# libssl then takes them for its own failure and drops the connection. The
+# tls and tlsfuzzer tests load the keys through the provider in the TLS
+# client and server.
+freehsm_skip = ['tls', 'tlsfuzzer']
 
 test_wrapper = find_program('test-wrapper')
 
@@ -215,6 +247,15 @@ foreach t, extra_args : tests
   is_parallel = extra_args.get('is_parallel', true)
   timeout = extra_args.get('timeout', 30)
   foreach suite : extra_args.get('suites', [])
+    if suite == 'freehsm' and t in freehsm_skip
+      continue
+    endif
+    test_timeout = timeout
+    if suite == 'freehsm'
+      # FreeHSM runs its self-tests in every C_Initialize, and tests such as
+      # skey and uri start hundreds of processes
+      test_timeout = timeout * 3
+    endif
     test(
       t,
       test_wrapper,
@@ -223,7 +264,7 @@ foreach t, extra_args : tests
       env: test_env,
       depends: test_executables,
       is_parallel: false,
-      timeout: timeout,
+      timeout: test_timeout,
     )
   endforeach
 endforeach
